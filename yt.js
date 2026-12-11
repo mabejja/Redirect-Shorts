@@ -1,25 +1,68 @@
-if     (window.location.href.indexOf("/shorts/") > -1) {
-       var url = window.location.href;
-       var id = url.split("shorts/").pop();
-       var newurl = "https://www.youtube.com/watch?v="+id;
-       open(newurl,"_self");
-}
+(() => {
+  "use strict";
 
-let lastUrl = location.href; 
-new MutationObserver(() => {
-  const urlx = location.href;
-  if (urlx !== lastUrl) {
-    lastUrl = urlx;
-    onUrlChange();
+  const FALLBACK_DELAY_MS = 1200;
+
+  let fallbackTimer = null;
+  let lastUrl = location.href;
+
+  function parseShortsId(url) {
+    try {
+      const match = /^\/shorts\/([^/?#]+)/.exec(new URL(url).pathname);
+      if (!match) return null;
+      const id = decodeURIComponent(match[1]);
+      return /^[A-Za-z0-9_-]+$/.test(id) ? id : null;
+    } catch {
+      return null;
+    }
   }
-}).observe(document, {subtree: true, childList: true});
 
+  function watchUrlFor(id, sourceUrl) {
+    const watchUrl = new URL("https://www.youtube.com/watch");
+    watchUrl.searchParams.set("v", id);
+    try {
+      const t = new URL(sourceUrl).searchParams.get("t");
+      if (t && /^\d+(?:\.\d+)?[smhd]?$/i.test(t)) watchUrl.searchParams.set("t", t);
+    } catch {}
+    return watchUrl.href;
+  }
 
-function onUrlChange() {
-  if   (window.location.href.indexOf("/shorts/") > -1) {
-       var url = window.location.href;
-       var id = url.split("shorts/").pop();
-       var newurl = "https://www.youtube.com/watch?v="+id;
-       window.location.replace(newurl);
-}
-}
+  function clearFallback() {
+    if (fallbackTimer !== null) {
+      clearTimeout(fallbackTimer);
+      fallbackTimer = null;
+    }
+  }
+
+  function scheduleFallback() {
+    clearFallback();
+    fallbackTimer = setTimeout(() => {
+      fallbackTimer = null;
+      const id = parseShortsId(location.href);
+      if (id) window.location.replace(watchUrlFor(id, location.href));
+    }, FALLBACK_DELAY_MS);
+  }
+
+  function checkCurrentUrl() {
+    if (parseShortsId(location.href)) {
+      scheduleFallback();
+    } else {
+      clearFallback();
+    }
+  }
+
+  checkCurrentUrl();
+
+  new MutationObserver(() => {
+    const url = location.href;
+    if (url !== lastUrl) {
+      lastUrl = url;
+      checkCurrentUrl();
+    }
+  }).observe(document, { subtree: true, childList: true });
+
+  window.addEventListener("popstate", () => {
+    lastUrl = location.href;
+    checkCurrentUrl();
+  });
+})();
